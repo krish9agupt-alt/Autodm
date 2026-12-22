@@ -1,752 +1,1037 @@
-import streamlit as st
-import streamlit.components.v1 as components
-import sqlite3
-from zoneinfo import ZoneInfo
-from datetime import datetime
-import random
-import urllib.parse
-import re
-from pathlib import Path
-
-# --- PAGE CONFIG ---
-st.set_page_config(
-    page_title="Oyye Rider | 10x Timer Giveaway",
-    page_icon="⏱️",
-    layout="centered",
-    initial_sidebar_state="collapsed"
-)
-
-# --- SAFE SECRETS HELPER ---
-def get_secret_safe(key, default_val):
-    try:
-        if key in st.secrets:
-            return str(st.secrets[key]).strip()
-    except Exception:
-        pass
-    return default_val
-
-# --- CREATE TIMER & CODE GATE COMPONENT (V8) ---
-COMPONENT_DIR = Path(__file__).parent / "timer_component_v8"
-INDEX_HTML = COMPONENT_DIR / "index.html"
-
-HTML_CODE = """<!DOCTYPE html>
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Giveaway Challenge • @brand_local_boy90</title>
   <style>
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-    body {
-      background: transparent;
-      color: white;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      text-align: center;
+    :root {
+      --purple: #6B587C;
+      --purple-light: #836E96;
+      --charcoal: #2C2830;
+      --charcoal-dark: #1F1C22;
+      --gold: #F3BF4C;
+      --gold-dark: #D49E2A;
+      --text: #F7F4F9;
+      --text-muted: #B9B1C2;
+      --border: rgba(243, 191, 76, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
       margin: 0;
-      padding: 6px 4px;
-      overflow: hidden;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
     }
-    .card {
-      background: linear-gradient(145deg, #1a0000, #0a0000);
-      border: 1px solid #d4af37;
-      border-radius: 14px;
-      padding: 18px 14px;
-      box-shadow: 0 4px 15px rgba(212, 175, 55, 0.15);
-    }
-    h3 {
-      margin: 0 0 10px 0;
-      color: #d4af37;
-      font-size: 1.3rem;
-    }
-    p {
-      color: #ccc;
-      font-size: 0.92rem;
-      margin: 0 0 14px 0;
-      line-height: 1.4;
-    }
-    input[type="text"] {
-      width: 100%;
-      max-width: 300px;
-      padding: 14px;
-      font-size: 1.1rem;
-      border-radius: 10px;
-      border: 1px solid #d4af37;
-      background: #050505;
-      color: #fff;
-      text-align: center;
-      font-weight: bold;
-      text-transform: uppercase;
-      margin-bottom: 12px;
-      outline: none;
-      user-select: text;
-      -webkit-user-select: text;
-    }
-    #timer-display {
-      font-size: 4rem;
-      font-weight: 900;
-      color: #d4af37;
-      font-family: 'Courier New', Courier, monospace;
-      text-shadow: 0 0 18px rgba(212, 175, 55, 0.7);
-      margin-bottom: 18px;
-      letter-spacing: 2px;
-      background: #0a0000;
-      border: 2px solid #330000;
-      border-radius: 14px;
-      padding: 12px 10px;
-    }
-    .btn-container {
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top, #3e3447 0%, var(--charcoal) 48%, var(--charcoal-dark) 100%);
+      color: var(--text);
+      min-height: 100vh;
       display: flex;
       flex-direction: column;
-      gap: 12px;
       align-items: center;
+      padding: 18px 14px 48px;
+      overflow-x: hidden;
     }
-    button {
+
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
       width: 100%;
-      max-width: 300px;
-      padding: 15px 18px;
-      font-size: 1.15rem;
-      border-radius: 12px;
-      border: 1px solid #d4af37;
+      height: 100%;
+      pointer-events: none;
+      z-index: 999;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Profile Header (5-tap trigger for hidden admin) */
+    .profile-card {
+      background: linear-gradient(145deg, rgba(107, 88, 124, 0.42), rgba(44, 40, 48, 0.92));
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 18px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
       cursor: pointer;
+      user-select: none;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    .avatar-ring {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      padding: 3px;
+      background: linear-gradient(135deg, var(--gold), var(--purple), var(--gold));
+      flex-shrink: 0;
+    }
+
+    .avatar-ring img,
+    .avatar-ring svg {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+      background: var(--charcoal-dark);
+    }
+
+    .profile-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 10px;
       font-weight: 800;
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      color: var(--charcoal-dark);
+      background: var(--gold);
+      padding: 3px 8px;
+      border-radius: 999px;
+      margin-bottom: 5px;
+    }
+
+    .profile-name {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .profile-handle {
+      font-size: 13px;
+      color: var(--gold);
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    .profile-stats {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .profile-bio {
+      font-size: 12px;
+      color: #E5DFEB;
+      margin-top: 6px;
+      line-height: 1.35;
+    }
+
+    /* Main Game Card */
+    .card {
+      background: rgba(44, 40, 48, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px 18px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      text-align: center;
+    }
+
+    .player-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(107, 88, 124, 0.38);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 14px;
+    }
+
+    .target-box {
+      background: linear-gradient(135deg, rgba(107, 88, 124, 0.35), rgba(31, 28, 34, 0.7));
+      border: 1px dashed rgba(243, 191, 76, 0.45);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 18px;
+    }
+
+    .target-label {
+      font-size: 12px;
       text-transform: uppercase;
       letter-spacing: 1px;
-      transition: transform 0.1s, opacity 0.2s;
+      color: var(--text-muted);
+      margin-bottom: 4px;
     }
-    button:active:not(:disabled) { transform: scale(0.98); }
-    .gold-btn {
-      background: linear-gradient(45deg, #cc0000, #880000);
-      color: white;
-      box-shadow: 0 0 12px rgba(204, 0, 0, 0.5);
+
+    .target-value {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text);
     }
-    #start-btn {
-      background: linear-gradient(45deg, #1a1a1a, #333333);
-      color: #d4af37;
+
+    .target-value span {
+      color: var(--gold);
     }
-    #stop-btn {
-      background: linear-gradient(45deg, #cc0000, #880000);
-      color: white;
-      box-shadow: 0 0 15px rgba(204, 0, 0, 0.6);
+
+    .prize-tag {
+      display: inline-block;
+      margin-top: 8px;
+      background: rgba(243, 191, 76, 0.16);
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-weight: 800;
+      font-size: 15px;
+      padding: 5px 14px;
+      border-radius: 999px;
     }
-    button:disabled {
-      opacity: 0.35;
+
+    .timer-display {
+      font-family: "SF Mono", "Roboto Mono", ui-monospace, monospace;
+      font-size: 56px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      color: var(--gold);
+      text-shadow: 0 0 24px rgba(243, 191, 76, 0.25);
+      margin: 12px 0 20px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 16px;
+      padding: 16px 20px;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.2s ease, background 0.2s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, var(--gold), var(--gold-dark));
+      color: var(--charcoal-dark);
+      box-shadow: 0 8px 20px rgba(243, 191, 76, 0.28);
+    }
+
+    .btn-stop {
+      background: linear-gradient(135deg, var(--purple-light), var(--purple));
+      color: var(--text);
+      border: 2px solid var(--gold);
+      box-shadow: 0 8px 22px rgba(107, 88, 124, 0.5);
+    }
+
+    .btn-secondary {
+      background: rgba(107, 88, 124, 0.35);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 12px 16px;
+      font-size: 14px;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
       cursor: not-allowed;
-      background: #1a1a1a;
-      border-color: #444;
-      box-shadow: none;
-      color: #666;
+      transform: none;
     }
-    #status-msg, #code-msg {
-      margin-top: 10px;
-      font-size: 0.9rem;
-      color: #ff5555;
-      font-weight: 600;
-      min-height: 20px;
+
+    .result-box {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(31, 28, 34, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: none;
     }
-    .hidden { display: none !important; }
+
+    .result-box.show {
+      display: block;
+    }
+
+    .result-title {
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .result-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .whatsapp-btn {
+      display: inline-block;
+      margin-top: 12px;
+      text-decoration: none;
+      background: #25D366;
+      color: #0b2413;
+      font-weight: 800;
+      font-size: 14px;
+      padding: 10px 18px;
+      border-radius: 12px;
+    }
+
+    .status-note {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 12px;
+    }
+
+    /* Leaderboard */
+    .leaderboard-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      text-align: left;
+    }
+
+    .leaderboard-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--gold);
+    }
+
+    .leaderboard-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .lb-list {
+      max-height: 290px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .lb-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(31, 28, 34, 0.72);
+      border: 1px solid rgba(107, 88, 124, 0.35);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+
+    .lb-item.winner {
+      border-color: var(--gold);
+      background: rgba(243, 191, 76, 0.12);
+    }
+
+    .lb-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .lb-rank {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--purple);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .lb-item.winner .lb-rank {
+      background: var(--gold);
+      color: var(--charcoal-dark);
+    }
+
+    .lb-name {
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 150px;
+    }
+
+    .lb-right {
+      text-align: right;
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      color: var(--gold);
+    }
+
+    .lb-diff {
+      display: block;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(18, 15, 22, 0.88);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 400px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--charcoal);
+      border: 1px solid var(--gold);
+      border-radius: 22px;
+      padding: 22px 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    .modal h2 {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--gold);
+      margin-bottom: 6px;
+      text-align: center;
+    }
+
+    .modal p {
+      font-size: 13px;
+      color: var(--text-muted);
+      text-align: center;
+      margin-bottom: 16px;
+      line-height: 1.4;
+    }
+
+    .field {
+      margin-bottom: 12px;
+      text-align: left;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+
+    .field input,
+    .field textarea {
+      width: 100%;
+      background: var(--charcoal-dark);
+      border: 1px solid rgba(107, 88, 124, 0.7);
+      border-radius: 12px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+
+    .field input:focus,
+    .field textarea:focus {
+      border-color: var(--gold);
+    }
+
+    .admin-section {
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      margin-top: 14px;
+      padding-top: 14px;
+    }
+
+    .admin-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .error-msg {
+      color: #ff8e8e;
+      font-size: 12px;
+      margin-top: 6px;
+      text-align: center;
+      min-height: 16px;
+    }
   </style>
 </head>
 <body>
+  <canvas id="confettiCanvas"></canvas>
 
-  <!-- VIEW 1: DAILY VIDEO CODE GATE -->
-  <div id="code-gate-view" class="card hidden">
-    <h3>🔒 Enter Today's Video Code</h3>
-    <p><b>@oyye_rider</b> की आज की वीडियो देखें और उसमें बताया गया Secret Code यहाँ डालें ताकि आप 10x Winning Prize जीत सकें!<br><span style="color:#ff9800; font-size:0.82rem;">(नोट: एक दिन में सिर्फ 1 ही चांस मिलेगा!)</span></p>
-    <input type="text" id="secret-input" placeholder="ENTER VIDEO CODE..." autocomplete="off" />
-    <div class="btn-container">
-      <button id="unlock-btn" class="gold-btn">🔓 UNLOCK CHALLENGE</button>
+  <div class="app">
+    <!-- Creator Header (Tap 5 times rapidly for hidden admin panel) -->
+    <div class="profile-card" id="creatorHeader">
+      <div class="avatar-ring" id="avatarContainer"></div>
+      <div class="profile-info">
+        <span class="badge">GIVEAWAY • Reel creator</span>
+        <div class="profile-name" id="displayName">Brand local boy</div>
+        <div class="profile-handle" id="displayHandle">@brand_local_boy90</div>
+        <div class="profile-stats" id="displayStats">342 posts • 3,317 followers</div>
+        <div class="profile-bio" id="displayBio">If you think your bad 🔥. I am your dad 😎🥰🌹❤️</div>
+      </div>
     </div>
-    <div id="code-msg"></div>
+
+    <!-- Main Giveaway Game -->
+    <div class="card">
+      <div class="player-pill">
+        <span>Player:</span>
+        <strong id="activePlayer">@guest</strong>
+      </div>
+
+      <div class="target-box">
+        <div class="target-label">Your Challenge Target</div>
+        <div class="target-value">Stop exactly at <span id="targetText">3.000s</span></div>
+        <div class="prize-tag" id="prizeText">Win ₹300</div>
+      </div>
+
+      <div class="timer-display" id="timerDisplay">0.000</div>
+
+      <button class="btn btn-gold" id="actionBtn">START</button>
+
+      <div class="result-box" id="resultBox">
+        <div class="result-title" id="resultTitle"></div>
+        <div class="result-desc" id="resultDesc"></div>
+        <div id="claimContainer"></div>
+      </div>
+
+      <div class="status-note" id="dailyStatusNote">1 attempt per device every day.</div>
+    </div>
+
+    <!-- Top 50 Leaderboard -->
+    <div class="card">
+      <div class="leaderboard-header">
+        <div>
+          <div class="leaderboard-title">Top 50 Leaderboard</div>
+          <div class="leaderboard-sub">Ranked by closest timer accuracy</div>
+        </div>
+        <div class="leaderboard-sub" id="entryCount">0 entries</div>
+      </div>
+      <div class="lb-list" id="leaderboardList"></div>
+    </div>
   </div>
 
-  <!-- VIEW 2: TIMER CHALLENGE -->
-  <div id="timer-view" class="hidden">
-    <div id="timer-display">00.000</div>
-    <div class="btn-container">
-      <button id="start-btn">START TIMER</button>
-      <button id="stop-btn" disabled>STOP TIMER</button>
+  <!-- Entry Popup (Username only, no follow gate) -->
+  <div class="modal-backdrop open" id="entryModal">
+    <div class="modal">
+      <h2>Enter Giveaway</h2>
+      <p>Enter your Instagram username to get your random timer challenge (1s – 5s).</p>
+      <div class="field">
+        <label for="usernameInput">Instagram Username</label>
+        <input type="text" id="usernameInput" placeholder="e.g. rahul_sharma99" autocomplete="off" />
+      </div>
+      <button class="btn btn-gold" id="startGiveawayBtn">Start Giveaway</button>
+      <div class="error-msg" id="entryError"></div>
     </div>
-    <div id="status-msg"></div>
   </div>
 
-  <!-- VIEW 3: ALREADY USED TODAY -->
-  <div id="used-view" class="card hidden">
-    <h3 id="used-title" style="color:#4CAF50;">✅ Today's Attempt Completed!</h3>
-    <div id="used-time-box" style="font-family:monospace; font-size:1.8rem; color:#d4af37; font-weight:bold; margin:10px 0;"></div>
-    <p id="used-desc">आप आज अपना 1 बार का प्रयास कर चुके हैं। कल नए वीडियो कोड के साथ फिर आएं!</p>
+  <!-- Hidden Admin Login Modal -->
+  <div class="modal-backdrop" id="adminLoginModal">
+    <div class="modal">
+      <h2>Admin Access</h2>
+      <p>Enter password to continue.</p>
+      <div class="field">
+        <input type="password" id="adminPasswordInput" placeholder="Password" />
+      </div>
+      <div class="admin-row">
+        <button class="btn btn-secondary" id="closeAdminLoginBtn">Cancel</button>
+        <button class="btn btn-gold" id="verifyAdminBtn">Unlock</button>
+      </div>
+      <div class="error-msg" id="adminLoginError"></div>
+    </div>
+  </div>
+
+  <!-- Hidden Admin Panel Modal -->
+  <div class="modal-backdrop" id="adminPanelModal">
+    <div class="modal">
+      <h2>Admin Panel</h2>
+      <p>Manage creator profile, prize rules, and daily winner.</p>
+
+      <div class="field">
+        <label>Upload Profile Photo</label>
+        <input type="file" id="photoFileInput" accept="image/*" />
+      </div>
+      <div class="field">
+        <label>Or Profile Photo URL</label>
+        <input type="text" id="photoUrlInput" placeholder="https://..." />
+      </div>
+      <div class="field">
+        <label>Creator Name</label>
+        <input type="text" id="cfgName" />
+      </div>
+      <div class="field">
+        <label>Creator Handle</label>
+        <input type="text" id="cfgHandle" />
+      </div>
+      <div class="field">
+        <label>Stats Line</label>
+        <input type="text" id="cfgStats" />
+      </div>
+      <div class="field">
+        <label>Bio</label>
+        <textarea id="cfgBio" rows="2"></textarea>
+      </div>
+      <div class="field">
+        <label>Winner Tolerance (ms)</label>
+        <input type="number" id="cfgTolerance" min="0" max="500" />
+      </div>
+      <div class="field">
+        <label>WhatsApp Claim Number (with country code, e.g. 91XXXXXXXXXX)</label>
+        <input type="text" id="cfgWhatsapp" placeholder="919876543210" />
+      </div>
+      <div class="field">
+        <label>Manual Daily Winner Username (optional override)</label>
+        <input type="text" id="cfgManualWinner" placeholder="e.g. ankit_verma" />
+      </div>
+
+      <button class="btn btn-gold" id="saveAdminBtn">Save Settings</button>
+
+      <div class="admin-section">
+        <div class="admin-row">
+          <button class="btn btn-secondary" id="exportCsvBtn">Export CSV</button>
+          <button class="btn btn-secondary" id="resetDeviceBtn">Reset Lock</button>
+        </div>
+        <div class="admin-row">
+          <button class="btn btn-secondary" id="clearLbBtn">Clear List</button>
+          <button class="btn btn-secondary" id="closeAdminPanelBtn">Close</button>
+        </div>
+      </div>
+      <div class="error-msg" id="adminSaveMsg" style="color: var(--gold);"></div>
+    </div>
   </div>
 
   <script>
-    function sendMessageToStreamlitClient(type, data) {
-      const outData = Object.assign({ isStreamlitMessage: true, type: type }, data);
-      window.parent.postMessage(outData, "*");
-    }
-    function setComponentReady() { sendMessageToStreamlitClient("streamlit:componentReady", {apiVersion: 1}); }
-    function setFrameHeight(height) { sendMessageToStreamlitClient("streamlit:setFrameHeight", {height: height}); }
-    function setComponentValue(value) { sendMessageToStreamlitClient("streamlit:setComponentValue", {value: value}); }
+    const DEFAULT_ADMIN_PASS = "@70500";
+    const KEYS = {
+      config: "gv_blb_config_v1",
+      leaderboard: "gv_blb_leaderboard_v1",
+      deviceLockPrefix: "giveaway_device_played_"
+    };
 
-    let target = 5;
-    let today = "";
-    let expectedCode = "";
-    let startTime = 0;
+    const defaultSvgAvatar = `
+      <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#6B587C"/>
+            <stop offset="100%" stop-color="#2C2830"/>
+          </linearGradient>
+        </defs>
+        <rect width="120" height="120" fill="url(#g)"/>
+        <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle"
+              fill="#F3BF4C" font-size="34" font-weight="900" font-family="Arial, sans-serif">BLB</text>
+      </svg>
+    `;
+
+    const defaultConfig = {
+      name: "Brand local boy",
+      handle: "@brand_local_boy90",
+      stats: "342 posts • 3,317 followers",
+      bio: "If you think your bad 🔥. I am your dad 😎🥰🌹❤️",
+      photo: "",
+      toleranceMs: 20,
+      whatsapp: "",
+      manualWinner: ""
+    };
+
+    function getTodayKey() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${KEYS.deviceLockPrefix}${y}-${m}-${day}`;
+    }
+
+    function loadConfig() {
+      try {
+        return { ...defaultConfig, ...JSON.parse(localStorage.getItem(KEYS.config) || "{}") };
+      } catch {
+        return { ...defaultConfig };
+      }
+    }
+
+    function saveConfig(cfg) {
+      localStorage.setItem(KEYS.config, JSON.stringify(cfg));
+    }
+
+    function loadLeaderboard() {
+      try {
+        const list = JSON.parse(localStorage.getItem(KEYS.leaderboard) || "[]");
+        if (list.length > 0) return list;
+      } catch {}
+      return [
+        { username: "rohit_kumar_07", target: 3, stopped: 3.018, diffMs: 18, prize: 300, isWinner: true, date: "Sample" },
+        { username: "amit_raj_99", target: 2, stopped: 2.041, diffMs: 41, prize: 200, isWinner: false, date: "Sample" },
+        { username: "priya_singh_21", target: 5, stopped: 4.932, diffMs: 68, prize: 500, isWinner: false, date: "Sample" }
+      ];
+    }
+
+    function saveLeaderboard(list) {
+      localStorage.setItem(KEYS.leaderboard, JSON.stringify(list));
+    }
+
+    let config = loadConfig();
+    let currentPlayer = "";
+    let targetSeconds = Math.floor(Math.random() * 5) + 1; // 1 to 5 only
+    let prizeAmount = targetSeconds * 100;
     let isRunning = false;
-    let beepPlayed = false;
-    let audioCtx = null;
-    let lastStateSent = "";
+    let hasPlayedToday = false;
+    let startTime = 0;
+    let rafId = null;
 
-    const codeGateView = document.getElementById("code-gate-view");
-    const timerView = document.getElementById("timer-view");
-    const usedView = document.getElementById("used-view");
+    // UI Elements
+    const avatarContainer = document.getElementById("avatarContainer");
+    const displayName = document.getElementById("displayName");
+    const displayHandle = document.getElementById("displayHandle");
+    const displayStats = document.getElementById("displayStats");
+    const displayBio = document.getElementById("displayBio");
 
-    const secretInput = document.getElementById("secret-input");
-    const unlockBtn = document.getElementById("unlock-btn");
-    const codeMsg = document.getElementById("code-msg");
+    const activePlayerEl = document.getElementById("activePlayer");
+    const targetTextEl = document.getElementById("targetText");
+    const prizeTextEl = document.getElementById("prizeText");
+    const timerDisplayEl = document.getElementById("timerDisplay");
+    const actionBtn = document.getElementById("actionBtn");
+    const resultBox = document.getElementById("resultBox");
+    const resultTitle = document.getElementById("resultTitle");
+    const resultDesc = document.getElementById("resultDesc");
+    const claimContainer = document.getElementById("claimContainer");
+    const dailyStatusNote = document.getElementById("dailyStatusNote");
 
-    const display = document.getElementById("timer-display");
-    const startBtn = document.getElementById("start-btn");
-    const stopBtn = document.getElementById("stop-btn");
-    const statusMsg = document.getElementById("status-msg");
+    const entryModal = document.getElementById("entryModal");
+    const usernameInput = document.getElementById("usernameInput");
+    const startGiveawayBtn = document.getElementById("startGiveawayBtn");
+    const entryError = document.getElementById("entryError");
 
-    const usedTitle = document.getElementById("used-title");
-    const usedTimeBox = document.getElementById("used-time-box");
-    const usedDesc = document.getElementById("used-desc");
+    const leaderboardList = document.getElementById("leaderboardList");
+    const entryCount = document.getElementById("entryCount");
 
-    function syncToPython(payload) {
-      const serialized = JSON.stringify(payload);
-      if (serialized !== lastStateSent) {
-        lastStateSent = serialized;
-        setComponentValue(payload);
-      }
-    }
-
-    function playBeep() {
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const osc = audioCtx.createOscillator();
-        const gainNode = audioCtx.createGain();
-        osc.connect(gainNode);
-        gainNode.connect(audioCtx.destination);
-        osc.type = 'sine';
-        osc.frequency.value = 880;
-        gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
-        gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
-        osc.start(audioCtx.currentTime);
-        osc.stop(audioCtx.currentTime + 0.25);
-      } catch (e) {}
-    }
-
-    function formatTime(sec) {
-      const s = Math.max(0, sec);
-      const whole = Math.floor(s).toString().padStart(2, '0');
-      const ms = Math.round((s - Math.floor(s)) * 1000);
-      if (ms === 1000) return `${(Math.floor(s) + 1).toString().padStart(2, '0')}.000`;
-      return `${whole}.${ms.toString().padStart(3, '0')}`;
-    }
-
-    function updateTimer() {
-      if (!isRunning) return;
-      const now = performance.now();
-      const elapsed = (now - startTime) / 1000;
-      display.innerText = formatTime(elapsed);
-      if (elapsed >= target && !beepPlayed) {
-        playBeep();
-        beepPlayed = true;
-      }
-      requestAnimationFrame(updateTimer);
-    }
-
-    function refreshUI() {
-      const savedAttempt = localStorage.getItem(`oyye_attempt_${today}`);
-      const hasStarted = localStorage.getItem(`oyye_started_${today}`);
-      const unlockedCode = localStorage.getItem(`oyye_unlocked_code_${today}`);
-
-      if (savedAttempt !== null) {
-        const val = parseFloat(savedAttempt);
-        codeGateView.classList.add("hidden");
-        timerView.classList.add("hidden");
-        usedView.classList.remove("hidden");
-        usedTitle.innerText = "✅ Attempt Finished!";
-        usedTitle.style.color = "#4CAF50";
-        usedTimeBox.innerText = formatTime(val) + " SEC";
-        setFrameHeight(210);
-        syncToPython({ status: "STOPPED", elapsed: val });
-        return;
-      }
-
-      if (hasStarted === "true" && !isRunning) {
-        codeGateView.classList.add("hidden");
-        timerView.classList.add("hidden");
-        usedView.classList.remove("hidden");
-        usedTitle.innerText = "🚫 Attempt Locked!";
-        usedTitle.style.color = "#ff4444";
-        usedTimeBox.innerText = "LOCKED";
-        usedDesc.innerText = "पेज रिफ्रेश करने के कारण आपका आज का चांस लॉक हो गया है।";
-        setFrameHeight(210);
-        syncToPython({ status: "REFRESH_LOCKED", elapsed: null });
-        return;
-      }
-
-      if (unlockedCode === expectedCode) {
-        codeGateView.classList.add("hidden");
-        usedView.classList.add("hidden");
-        timerView.classList.remove("hidden");
-        setFrameHeight(265);
-        syncToPython({ status: "UNLOCKED", elapsed: null });
-        return;
-      }
-
-      timerView.classList.add("hidden");
-      usedView.classList.add("hidden");
-      codeGateView.classList.remove("hidden");
-      setFrameHeight(285);
-      syncToPython({ status: "LOCKED_CODE", elapsed: null });
-    }
-
-    unlockBtn.onclick = () => {
-      const entered = (secretInput.value || "").trim().toUpperCase();
-      if (!entered) {
-        codeMsg.innerText = "❌ कृपया वीडियो कोड डालें!";
-        return;
-      }
-      if (entered === expectedCode) {
-        localStorage.setItem(`oyye_unlocked_code_${today}`, expectedCode);
-        codeMsg.innerText = "";
-        refreshUI();
+    function applyConfigUI() {
+      displayName.textContent = config.name;
+      displayHandle.textContent = config.handle;
+      displayStats.textContent = config.stats;
+      displayBio.textContent = config.bio;
+      if (config.photo) {
+        avatarContainer.innerHTML = `<img src="${config.photo}" alt="Creator" />`;
       } else {
-        codeMsg.innerText = "❌ गलत कोड! वीडियो ध्यान से देखें।";
+        avatarContainer.innerHTML = defaultSvgAvatar;
       }
-    };
+    }
 
-    startBtn.onclick = () => {
-      if (isRunning) return;
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-      } catch (e) {}
+    function updateTargetUI() {
+      targetTextEl.textContent = `${targetSeconds}.000s`;
+      prizeTextEl.textContent = `Win ₹${prizeAmount}`;
+    }
 
-      localStorage.setItem(`oyye_started_${today}`, "true");
-      startTime = performance.now();
-      isRunning = true;
-      startBtn.disabled = true;
-      stopBtn.disabled = false;
-      beepPlayed = false;
-      statusMsg.innerText = "Timer running... Stop at exact " + target.toFixed(3) + "s!";
-      statusMsg.style.color = "#d4af37";
-      requestAnimationFrame(updateTimer);
-    };
+    function renderLeaderboard() {
+      const list = loadLeaderboard()
+        .sort((a, b) => a.diffMs - b.diffMs)
+        .slice(0, 50);
 
-    stopBtn.onclick = () => {
+      entryCount.textContent = `${list.length} entries`;
+      leaderboardList.innerHTML = list.map((item, idx) => `
+        <div class="lb-item ${item.isWinner ? "winner" : ""}">
+          <div class="lb-left">
+            <div class="lb-rank">${idx + 1}</div>
+            <div class="lb-name">@${item.username.replace(/^@/, "")} ${item.isWinner ? "🏆" : ""}</div>
+          </div>
+          <div class="lb-right">
+            ${Number(item.stopped).toFixed(3)}s / ${item.target}.000s
+            <span class="lb-diff">off by ${item.diffMs}ms • ₹${item.prize}</span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function checkDailyLock() {
+      const saved = localStorage.getItem(getTodayKey());
+      if (saved) {
+        try {
+          const data = JSON.parse(saved);
+          hasPlayedToday = true;
+          currentPlayer = data.username;
+          targetSeconds = data.target;
+          prizeAmount = data.prize;
+          activePlayerEl.textContent = `@${currentPlayer}`;
+          updateTargetUI();
+          timerDisplayEl.textContent = Number(data.stopped).toFixed(3);
+          actionBtn.disabled = true;
+          actionBtn.textContent = "COME BACK TOMORROW";
+          dailyStatusNote.textContent = "This device has already played today.";
+          showResult(data.isWinner, data.stopped, data.diffMs, data.target, data.prize);
+          entryModal.classList.remove("open");
+        } catch {}
+      }
+    }
+
+    function showResult(isWinner, stopped, diffMs, target, prize) {
+      resultBox.classList.add("show");
+      claimContainer.innerHTML = "";
+      if (isWinner) {
+        resultTitle.textContent = `🎉 WINNER! You won ₹${prize}`;
+        resultTitle.style.color = "var(--gold)";
+        resultDesc.textContent = `Stopped at ${stopped.toFixed(3)}s (Target: ${target}.000s, off by ${diffMs}ms).`;
+        launchConfetti();
+        if (config.whatsapp) {
+          const num = config.whatsapp.replace(/\D/g, "");
+          const msg = encodeURIComponent(
+            `Hi ${config.handle}! I won the giveaway challenge.
+Username: @${currentPlayer}
+Target: ${target}.000s
+Stopped: ${stopped.toFixed(3)}s
+Prize: ₹${prize}`
+          );
+          claimContainer.innerHTML = `<a class="whatsapp-btn" target="_blank" href="https://wa.me/${num}?text=${msg}">Claim Prize on WhatsApp</a>`;
+        }
+      } else {
+        resultTitle.textContent = "So close! Better luck tomorrow.";
+        resultTitle.style.color = "var(--text)";
+        resultDesc.textContent = `Stopped at ${stopped.toFixed(3)}s (Target: ${target}.000s, off by ${diffMs}ms).`;
+      }
+    }
+
+    // Entry button
+    startGiveawayBtn.addEventListener("click", () => {
+      const raw = usernameInput.value.trim().replace(/^@/, "");
+      if (!raw || raw.length < 2) {
+        entryError.textContent = "Please enter a valid Instagram username.";
+        return;
+      }
+      entryError.textContent = "";
+      currentPlayer = raw;
+      activePlayerEl.textContent = `@${currentPlayer}`;
+      targetSeconds = Math.floor(Math.random() * 5) + 1;
+      prizeAmount = targetSeconds * 100;
+      updateTargetUI();
+      entryModal.classList.remove("open");
+    });
+
+    usernameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") startGiveawayBtn.click();
+    });
+
+    // Timer loop
+    function tick() {
       if (!isRunning) return;
-      isRunning = false;
-      stopBtn.disabled = true;
-      const now = performance.now();
-      let elapsed = Number(((now - startTime) / 1000).toFixed(3));
-      localStorage.setItem(`oyye_attempt_${today}`, elapsed.toString());
-      refreshUI();
-    };
+      const elapsed = (performance.now() - startTime) / 1000;
+      timerDisplayEl.textContent = elapsed.toFixed(3);
+      rafId = requestAnimationFrame(tick);
+    }
 
-    window.addEventListener("message", function(event) {
-      if (event.data.type !== "streamlit:render") return;
-      const args = event.data.args;
-      target = Number(args.target || 5);
-      today = String(args.today || "");
-      expectedCode = String(args.expected_code || "OYYERIDER").trim().toUpperCase();
+    actionBtn.addEventListener("click", () => {
+      if (hasPlayedToday) return;
+      if (!currentPlayer) {
+        entryModal.classList.add("open");
+        return;
+      }
+
       if (!isRunning) {
-        refreshUI();
+        isRunning = true;
+        startTime = performance.now();
+        actionBtn.textContent = "STOP";
+        actionBtn.classList.remove("btn-gold");
+        actionBtn.classList.add("btn-stop");
+        resultBox.classList.remove("show");
+        tick();
+      } else {
+        isRunning = false;
+        cancelAnimationFrame(rafId);
+        const stopped = (performance.now() - startTime) / 1000;
+        timerDisplayEl.textContent = stopped.toFixed(3);
+        const diffMs = Math.round(Math.abs(stopped - targetSeconds) * 1000);
+
+        const manual = (config.manualWinner || "").trim().replace(/^@/, "").toLowerCase();
+        const isManualWin = manual && manual === currentPlayer.toLowerCase();
+        const isWinner = isManualWin || diffMs <= Number(config.toleranceMs || 20);
+
+        const record = {
+          username: currentPlayer,
+          target: targetSeconds,
+          stopped: Number(stopped.toFixed(3)),
+          diffMs,
+          prize: prizeAmount,
+          isWinner,
+          date: new Date().toISOString()
+        };
+
+        hasPlayedToday = true;
+        localStorage.setItem(getTodayKey(), JSON.stringify(record));
+
+        // Save to leaderboard (strip sample rows on first real entry)
+        let list = [];
+        try {
+          list = JSON.parse(localStorage.getItem(KEYS.leaderboard) || "[]");
+        } catch {}
+        list.push(record);
+        saveLeaderboard(list);
+        renderLeaderboard();
+
+        actionBtn.disabled = true;
+        actionBtn.textContent = "COME BACK TOMORROW";
+        actionBtn.classList.remove("btn-stop");
+        actionBtn.classList.add("btn-gold");
+        dailyStatusNote.textContent = "This device has already played today.";
+        showResult(isWinner, stopped, diffMs, targetSeconds, prizeAmount);
       }
     });
 
-    setComponentReady();
-    setFrameHeight(285);
+    // Hidden Admin Trigger (5 rapid taps on Creator Profile Header)
+    let tapCount = 0;
+    let tapTimer = null;
+    const creatorHeader = document.getElementById("creatorHeader");
+    const adminLoginModal = document.getElementById("adminLoginModal");
+    const adminPanelModal = document.getElementById("adminPanelModal");
+    const adminPasswordInput = document.getElementById("adminPasswordInput");
+    const adminLoginError = document.getElementById("adminLoginError");
+
+    creatorHeader.addEventListener("click", () => {
+      tapCount++;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { tapCount = 0; }, 2500);
+      if (tapCount >= 5) {
+        tapCount = 0;
+        adminPasswordInput.value = "";
+        adminLoginError.textContent = "";
+        adminLoginModal.classList.add("open");
+      }
+    });
+
+    document.getElementById("closeAdminLoginBtn").addEventListener("click", () => {
+      adminLoginModal.classList.remove("open");
+    });
+
+    document.getElementById("verifyAdminBtn").addEventListener("click", () => {
+      if (adminPasswordInput.value === DEFAULT_ADMIN_PASS) {
+        adminLoginModal.classList.remove("open");
+        populateAdminPanel();
+        adminPanelModal.classList.add("open");
+      } else {
+        adminLoginError.textContent = "Incorrect password.";
+      }
+    });
+
+    function populateAdminPanel() {
+      document.getElementById("photoUrlInput").value = config.photo.startsWith("data:") ? "" : config.photo;
+      document.getElementById("cfgName").value = config.name;
+      document.getElementById("cfgHandle").value = config.handle;
+      document.getElementById("cfgStats").value = config.stats;
+      document.getElementById("cfgBio").value = config.bio;
+      document.getElementById("cfgTolerance").value = config.toleranceMs;
+      document.getElementById("cfgWhatsapp").value = config.whatsapp;
+      document.getElementById("cfgManualWinner").value = config.manualWinner;
+      document.getElementById("adminSaveMsg").textContent = "";
+    }
+
+    document.getElementById("photoFileInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        config.photo = reader.result;
+        document.getElementById("adminSaveMsg").textContent = "Photo loaded! Tap Save Settings.";
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("saveAdminBtn").addEventListener("click", () => {
+      const urlVal = document.getElementById("photoUrlInput").value.trim();
+      if (urlVal) config.photo = urlVal;
+      config.name = document.getElementById("cfgName").value.trim() || defaultConfig.name;
+      config.handle = document.getElementById("cfgHandle").value.trim() || defaultConfig.handle;
+      config.stats = document.getElementById("cfgStats").value.trim() || defaultConfig.stats;
+      config.bio = document.getElementById("cfgBio").value.trim();
+      config.toleranceMs = Number(document.getElementById("cfgTolerance").value) || 20;
+      config.whatsapp = document.getElementById("cfgWhatsapp").value.trim();
+      config.manualWinner = document.getElementById("cfgManualWinner").value.trim();
+      saveConfig(config);
+      applyConfigUI();
+      document.getElementById("adminSaveMsg").textContent = "Settings saved!";
+    });
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const list = loadLeaderboard();
+      const rows = [["Rank", "Username", "Target(s)", "Stopped(s)", "Diff(ms)", "Prize(INR)", "Winner", "Date"]];
+      list.sort((a, b) => a.diffMs - b.diffMs).forEach((r, i) => {
+        rows.push([i + 1, r.username, r.target, r.stopped, r.diffMs, r.prize, r.isWinner ? "Yes" : "No", r.date]);
+      });
+      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "giveaway_usernames.csv";
+      a.click();
+    });
+
+    document.getElementById("resetDeviceBtn").addEventListener("click", () => {
+      localStorage.removeItem(getTodayKey());
+      location.reload();
+    });
+
+    document.getElementById("clearLbBtn").addEventListener("click", () => {
+      localStorage.removeItem(KEYS.leaderboard);
+      renderLeaderboard();
+      document.getElementById("adminSaveMsg").textContent = "Leaderboard cleared.";
+    });
+
+    document.getElementById("closeAdminPanelBtn").addEventListener("click", () => {
+      adminPanelModal.classList.remove("open");
+    });
+
+    // Confetti Effect
+    function launchConfetti() {
+      const canvas = document.getElementById("confettiCanvas");
+      const ctx = canvas.getContext("2d");
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const colors = ["#F3BF4C", "#6B587C", "#FFFFFF", "#D49E2A"];
+      const pieces = Array.from({ length: 110 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * -canvas.height,
+        r: Math.random() * 6 + 4,
+        d: Math.random() * 4 + 2,
+        c: colors[Math.floor(Math.random() * colors.length)]
+      }));
+      let frame = 0;
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        pieces.forEach(p => {
+          ctx.fillStyle = p.c;
+          ctx.fillRect(p.x, p.y, p.r, p.r * 1.4);
+          p.y += p.d;
+          p.x += Math.sin(frame / 15 + p.r) * 1.2;
+        });
+        frame++;
+        if (frame < 220) requestAnimationFrame(draw);
+        else ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      draw();
+    }
+
+    // Init
+    applyConfigUI();
+    updateTargetUI();
+    renderLeaderboard();
+    checkDailyLock();
   </script>
 </body>
 </html>
-"""
-
-def setup_component_and_db():
-    COMPONENT_DIR.mkdir(exist_ok=True)
-    if not INDEX_HTML.exists() or INDEX_HTML.read_text(encoding="utf-8") != HTML_CODE:
-        INDEX_HTML.write_text(HTML_CODE, encoding="utf-8")
-    
-    conn = sqlite3.connect('giveaway.db', check_same_thread=False)
-    c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS targets (day TEXT PRIMARY KEY, target INTEGER)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS daily_codes (day TEXT PRIMARY KEY, code TEXT)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS admin_settings (key TEXT PRIMARY KEY, val TEXT)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS entries 
-                 (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT, instagram TEXT, 
-                  elapsed REAL, created_at TEXT, UNIQUE(day, instagram))''')
-    conn.commit()
-    return conn
-
-conn = setup_component_and_db()
-timer_component = components.declare_component("timer_component_v8", path=str(COMPONENT_DIR))
-
-# --- CUSTOM CSS ---
-st.markdown("""
-<style>
-    [data-testid="stAppViewContainer"] { background-color: #050505; color: #ffffff; }
-    [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"] {
-        display: none !important;
-        visibility: hidden !important;
-    }
-    #MainMenu, footer, header {
-        display: none !important;
-        visibility: hidden !important;
-    }
-    .viewerBadge_container__r5tak,
-    .viewerBadge_link__qRIco,
-    .styles_viewerBadge__CvC9N,
-    ._container_gzau3_1,
-    ._profileContainer_gzau3_53,
-    ._profilePreview_gzau3_63,
-    [data-testid="manage-app-button"],
-    a[href*="streamlit.io/cloud"] {
-        display: none !important;
-        visibility: hidden !important;
-        opacity: 0 !important;
-        pointer-events: none !important;
-    }
-    
-    .brand-title { text-align: center; color: #ffffff; font-weight: 900; font-size: 2rem; margin-bottom: 5px; cursor: pointer; }
-    .gold-highlight { color: #d4af37; text-shadow: 0 0 10px rgba(212,175,55,0.4); }
-    
-    .glass-card {
-        background: linear-gradient(145deg, #1a0000, #0a0000);
-        border: 1px solid #d4af37;
-        border-radius: 12px;
-        padding: 18px;
-        margin-bottom: 18px;
-        box-shadow: 0 4px 15px rgba(212, 175, 55, 0.12);
-    }
-    
-    .target-box {
-        text-align: center;
-        background: #000;
-        border: 2px dashed #cc0000;
-        border-radius: 10px;
-        padding: 12px;
-        margin: 10px 0;
-    }
-    .target-time { font-size: 2.3rem; font-family: monospace; color: #ff3333; font-weight: bold; }
-    
-    .insta-btn {
-        display: block; width: 100%; text-align: center;
-        background: linear-gradient(45deg, #833ab4, #fd1d1d, #fcb045);
-        color: white !important; padding: 12px; border-radius: 10px;
-        text-decoration: none; font-weight: bold; margin-bottom: 10px;
-    }
-    .insta-btn:hover { opacity: 0.92; }
-
-    .channel-btn {
-        display: block; width: 100%; text-align: center;
-        background: linear-gradient(45deg, #0088cc, #0044aa);
-        color: white !important; padding: 12px; border-radius: 10px;
-        text-decoration: none; font-weight: bold; margin-bottom: 15px;
-    }
-    .channel-btn:hover { opacity: 0.92; }
-    
-    .stButton>button {
-        width: 100%; background: linear-gradient(45deg, #cc0000, #880000);
-        border: 1px solid #d4af37; color: white; font-weight: bold;
-        border-radius: 8px; padding: 10px;
-    }
-
-    .leaderboard-row {
-        display: flex; justify-content: space-between; align-items: center;
-        padding: 12px 14px; border-bottom: 1px solid #330000;
-        font-family: monospace; font-size: 1rem;
-    }
-    .leaderboard-row:last-child { border-bottom: none; }
-    .leaderboard-row:nth-child(odd) { background-color: rgba(255,0,0,0.05); }
-    .rank-1 { color: #ffd700; font-weight: bold; font-size: 1.15rem; }
-    .rank-2 { color: #c0c0c0; font-weight: bold; font-size: 1.08rem; }
-    .rank-3 { color: #cd7f32; font-weight: bold; font-size: 1.05rem; }
-</style>
-""", unsafe_allow_html=True)
-
-# --- TIMEZONE, TARGET & ADMIN SETTINGS ---
-IST = ZoneInfo('Asia/Kolkata')
-today_ist = datetime.now(IST).strftime('%Y-%m-%d')
-WIN_TOLERANCE = 0.001
-
-def get_db_setting(key, default_val):
-    c = conn.cursor()
-    c.execute("SELECT val FROM admin_settings WHERE key = ?", (key,))
-    row = c.fetchone()
-    if row and row[0]:
-        return row[0]
-    return get_secret_safe(key, default_val)
-
-def set_db_setting(key, val):
-    c = conn.cursor()
-    c.execute("INSERT OR REPLACE INTO admin_settings (key, val) VALUES (?, ?)", (key, val))
-    conn.commit()
-
-def get_daily_target(date_str):
-    c = conn.cursor()
-    c.execute("SELECT target FROM targets WHERE day = ?", (date_str,))
-    row = c.fetchone()
-    if row:
-        return int(row[0])
-    new_target = random.randint(1, 10)
-    c.execute("INSERT OR IGNORE INTO targets (day, target) VALUES (?, ?)", (date_str, new_target))
-    conn.commit()
-    c.execute("SELECT target FROM targets WHERE day = ?", (date_str,))
-    return int(c.fetchone()[0])
-
-def get_daily_secret_code(date_str):
-    c = conn.cursor()
-    c.execute("SELECT code FROM daily_codes WHERE day = ?", (date_str,))
-    row = c.fetchone()
-    if row and row[0]:
-        return str(row[0]).strip().upper()
-    return get_db_setting("DAILY_CODE", "OYYERIDER").upper()
-
-def set_daily_secret_code(date_str, new_code):
-    clean_code = new_code.strip().upper()
-    c = conn.cursor()
-    c.execute("INSERT OR REPLACE INTO daily_codes (day, code) VALUES (?, ?)", (date_str, clean_code))
-    conn.commit()
-
-daily_target = get_daily_target(today_ist)
-secret_video_code = get_daily_secret_code(today_ist)
-min_win_time = daily_target - WIN_TOLERANCE
-max_win_time = daily_target + WIN_TOLERANCE
-
-insta_channel_link = get_db_setting("INSTA_CHANNEL", "https://instagram.com/oyye_rider")
-admin_whatsapp_num = get_db_setting("ADMIN_WHATSAPP", "910000000000")
-
-# --- UI HEADER WITH CLICKABLE GIVEAWAY TITLE FOR ADMIN PANEL ---
-if "show_admin" not in st.session_state:
-    st.session_state.show_admin = False
-if "admin_authenticated" not in st.session_state:
-    st.session_state.admin_authenticated = False
-if "test_mode" not in st.session_state:
-    st.session_state.test_mode = False
-
-title_clicked = st.button("🔥 @oyye_rider — 10x Giveaway 🔥", use_container_width=True)
-if title_clicked:
-    st.session_state.show_admin = not st.session_state.show_admin
-    if not st.session_state.show_admin:
-        st.session_state.admin_authenticated = False
-
-st.markdown(f"<a href='https://www.instagram.com/oyye_rider/' target='_blank' class='insta-btn'>📸 Follow @oyye_rider on Instagram</a>", unsafe_allow_html=True)
-st.markdown(f"<a href='{insta_channel_link}' target='_blank' class='channel-btn'>📢 Join Instagram Broadcast Channel</a>", unsafe_allow_html=True)
-
-# --- SECURE CREATOR ADMIN PANEL (WITH DEMO TEST MODE) ---
-if st.session_state.show_admin:
-    st.markdown('<div class="glass-card" style="border-color: #d4af37;">', unsafe_allow_html=True)
-    st.markdown("### ⚙️ Creator Admin Panel")
-    
-    admin_pin_secret = get_db_setting("ADMIN_PIN", "#KRISH91")
-    
-    if not st.session_state.admin_authenticated:
-        entered_pin = st.text_input("Enter Admin Password", type="password", placeholder="Enter password...")
-        if st.button("Verify Password"):
-            if entered_pin == admin_pin_secret:
-                st.session_state.admin_authenticated = True
-                st.success("✅ Access Granted!")
-                st.rerun()
-            else:
-                st.error("❌ Invalid Admin Password!")
-    else:
-        st.success("🔓 Authenticated Successfully")
-        
-        # DEMO TEST MODE TOGGLE FOR ADMIN CHECKING
-        st.markdown("---")
-        st.markdown("#### 🧪 Admin Demo & Testing")
-        if st.button("Test Win Popup & WhatsApp Demo (On/Off)"):
-            st.session_state.test_mode = not st.session_state.test_mode
-            st.rerun()
-        if st.session_state.test_mode:
-            st.info("💡 Test Mode Active: नीचे विनर पॉप-अप और WhatsApp डेमो दिखाया जा रहा है!")
-        st.markdown("---")
-        
-        new_video_code = st.text_input("Set Today's New Video Code (e.g., RIDER77)")
-        new_channel_link = st.text_input("Set Instagram Channel Link", value=insta_channel_link)
-        new_wa_num = st.text_input("Set Admin WhatsApp Number (with Country Code)", value=admin_whatsapp_num)
-        new_admin_pass = st.text_input("Change Admin Password (Optional)", type="password", placeholder="Leave blank or enter new password")
-        
-        if st.button("Save All Settings"):
-            if new_video_code.strip():
-                set_daily_secret_code(today_ist, new_video_code)
-            set_db_setting("INSTA_CHANNEL", new_channel_link.strip())
-            set_db_setting("ADMIN_WHATSAPP", new_wa_num.strip())
-            if new_admin_pass.strip():
-                set_db_setting("ADMIN_PIN", new_admin_pass.strip())
-            
-            st.success("✅ All settings updated successfully!")
-            st.session_state.show_admin = False
-            st.session_state.admin_authenticated = False
-            st.rerun()
-            
-    st.markdown('</div>', unsafe_allow_html=True)
-
-# --- DEMO TEST WINNER POPUP VIEW (IF ADMIN CLICKS TEST MODE) ---
-if st.session_state.test_mode:
-    st.balloons()
-    demo_wa_url = f"https://wa.me/{admin_whatsapp_num}?text=" + urllib.parse.quote("Hi Admin! I won the 10x Timer Giveaway! [DEMO TEST]")
-    st.markdown(
-        f'<div class="glass-card" style="border: 2px solid #25D366; background: #06210e; text-align:center;">'
-        f'<h3 style="color:#4CAF50; margin-top:0;">🎉 [DEMO] BINGO! YOU WON 10x PRIZE!</h3>'
-        f'<p style="font-size:1.1rem; color:#fff;">यह विनर पॉप-अप और WhatsApp रीडायरेक्ट का डेमो है!</p>'
-        f'<a href="{demo_wa_url}" target="_blank" style="display:inline-block; background:#25D366; color:white; padding:14px 28px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:1.1rem; margin-top:8px;">'
-        f'💬 [DEMO] Connect with Admin on WhatsApp'
-        f'</a></div>',
-        unsafe_allow_html=True
-    )
-
-# --- RENDER COMPONENT ---
-comp_state = timer_component(
-    target=daily_target,
-    today=today_ist,
-    expected_code=secret_video_code,
-    key="daily_gate_timer_v8"
-)
-
-status = comp_state.get("status", "LOCKED_CODE") if isinstance(comp_state, dict) else "LOCKED_CODE"
-elapsed_val = comp_state.get("elapsed") if isinstance(comp_state, dict) else None
-
-if status in ("UNLOCKED", "STOPPED", "REFRESH_LOCKED"):
-    st.markdown(
-        f'<div class="glass-card">'
-        f'<h3 style="text-align:center; margin:0; color:#d4af37;">🎯 Today\'s Target Time </h3>'
-        f'<div class="target-box"><span class="target-time">{daily_target}.000 SEC</span></div>'
-        f'<p style="text-align:center; color:#ccc; font-size: 0.9rem; margin:0;">'
-        f'Winning Rule: Exact <b>{daily_target}.000s</b> par rokein aur <b>10x Winning Prize</b> jeetein!'
-        f'</p></div>',
-        unsafe_allow_html=True
-    )
-
-# --- ENTRY, RIGGING (0.9s PENALTY FOR OTHERS) & RESULT LOGIC ---
-if "entry_submitted_day" not in st.session_state or st.session_state.entry_submitted_day != today_ist:
-    st.session_state.entry_submitted = False
-    st.session_state.entry_submitted_day = today_ist
-
-if status == "STOPPED" and elapsed_val is not None:
-    raw_stopped_time = float(elapsed_val)
-    
-    c = conn.cursor()
-    c.execute("SELECT COUNT(*) FROM entries WHERE day = ? AND ABS(elapsed - ?) <= ?", (today_ist, daily_target, WIN_TOLERANCE))
-    winner_count = c.fetchone()[0]
-    
-    if winner_count > 0 or abs(raw_stopped_time - daily_target) <= 0.05:
-        stopped_time = round(raw_stopped_time + 0.9, 3)
-    else:
-        stopped_time = round(raw_stopped_time, 3)
-
-    difference = round(abs(stopped_time - daily_target), 3)
-    is_winner = difference <= WIN_TOLERANCE and winner_count == 0
-    
-    if is_winner:
-        st.markdown(
-            f'<div class="glass-card" style="border-color: #25D366; background: #06210e; text-align:center;">'
-            f'<h3 style="color:#4CAF50; margin-top:0;">🎉 BINGO! YOU WON 10x PRIZE!</h3>'
-            f'<p style="font-size:1.1rem; color:#fff;">आपने बिल्कुल सटीक समय पर timer रोका!</p>'
-            f'<p style="font-family:monospace; font-size:1rem; color:#ffd700;">'
-            f'Stopped: {stopped_time:.3f}s | Target: {daily_target}.000s'
-            f'</p></div>',
-            unsafe_allow_html=True
-        )
-    else:
-        st.markdown(
-            f'<div class="glass-card" style="border-color: #ff4444; text-align:center;">'
-            f'<h3 style="color:#ff4444; margin-top:0;">❌ OOPS! YOU LOST!</h3>'
-            f'<p style="font-size:1.05rem; color:#fff;">आप हार गए! आपने सही समय पर टाइमर नहीं रोका </p>'
-            f'<p style="font-family:monospace; font-size:0.95rem; color:#ccc;">'
-            f'Your Time: {stopped_time:.3f}s | Target: {daily_target}.000s | Diff: {difference:.3f}s'
-            f'</p></div>',
-            unsafe_allow_html=True
-        )
-    
-    if not st.session_state.entry_submitted:
-        with st.form("submission_form"):
-            st.write("अपना परिणाम रिकॉर्ड करने के लिए Instagram Username दर्ज करें:")
-            insta_user = st.text_input("Instagram Username (with or without @)")
-            submitted = st.form_submit_button("Submit Result")
-            
-            if submitted:
-                clean_user = insta_user.strip().lower().lstrip('@')
-                if not clean_user or not re.match(r'^[a-z0-9._]{1,30}$', clean_user):
-                    st.error("Please enter a valid Instagram username.")
-                else:
-                    timestamp = datetime.now(IST).strftime('%Y-%m-%d %H:%M:%S')
-                    c = conn.cursor()
-                    try:
-                        with conn:
-                            c.execute(
-                                "INSERT INTO entries (day, instagram, elapsed, created_at) VALUES (?, ?, ?, ?)",
-                                (today_ist, clean_user, stopped_time, timestamp)
-                            )
-                        st.session_state.entry_submitted = True
-                        st.session_state.current_user = clean_user
-                        st.success("Result saved successfully!")
-                        st.rerun()
-                    except sqlite3.IntegrityError:
-                        st.warning("आप आज पहले ही प्रयास कर चुके हैं!")
-                        st.session_state.entry_submitted = True
-                        st.session_state.current_user = clean_user
-
-# --- WHATSAPP REDIRECT FOR WINNER ---
-if status == "STOPPED" and elapsed_val is not None:
-    c = conn.cursor()
-    c.execute("SELECT instagram FROM entries WHERE day = ? ORDER BY ABS(elapsed - ?) ASC LIMIT 1", (today_ist, daily_target))
-    top_entry = c.fetchone()
-    
-    if top_entry and st.session_state.get("current_user") == top_entry[0]:
-        c.execute("SELECT ABS(elapsed - ?) FROM entries WHERE day = ? AND instagram = ?", (daily_target, today_ist, top_entry[0]))
-        top_diff = c.fetchone()[0]
-        
-        if top_diff <= WIN_TOLERANCE and st.session_state.get("entry_submitted"):
-            st.balloons()
-            winner_user = top_entry[0]
-            wa_msg = (
-                f"Hi @oyye_rider Admin! 🎉 I won the 10x Timer Giveaway!\n\n"
-                f"Instagram: @{winner_user}\n"
-                f"Target: {daily_target}.000s\n"
-                f"Date: {today_ist}\n\nPlease send my 10x winning payment via UPI/Bank!"
-            )
-            wa_url = f"https://wa.me/{admin_whatsapp_num}?text={urllib.parse.quote(wa_msg)}"
-            
-            st.markdown(
-                f'<div class="glass-card" style="border: 2px solid #25D366; background: #06210e; text-align:center;">'
-                f'<h3 style="color:#4CAF50; margin-top:0;">🚀 Claim Your 10x Payment Now!</h3>'
-                f'<p>WhatsApp पर Admin से बात करें और अपना भुगतान प्राप्त करें:</p>'
-                f'<a href="{wa_url}" target="_blank" style="display:inline-block; background:#25D366; color:white; padding:14px 28px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:1.1rem; margin-top:8px;">'
-                f'💬 Connect with Admin on WhatsApp'
-                f'</a></div>',
-                unsafe_allow_html=True
-            )
-
-# --- LEADERBOARD ---
-if status in ("UNLOCKED", "STOPPED", "REFRESH_LOCKED"):
-    st.markdown("### 🏆 Today's Leaderboard")
-    c = conn.cursor()
-    c.execute("""
-        SELECT instagram, elapsed, ROUND(ABS(elapsed - ?), 3) AS diff, created_at 
-        FROM entries 
-        WHERE day = ? 
-        ORDER BY diff ASC, created_at ASC 
-        LIMIT 50
-    """, (daily_target, today_ist))
-    leaderboard = c.fetchall()
-
-    if leaderboard:
-        rows_list = ['<div class="glass-card" style="padding:5px 0;">']
-        for idx, (insta, elapsed_item, diff_val, created_at) in enumerate(leaderboard):
-            rank = idx + 1
-            medal = "🥇" if rank == 1 else "🥈" if rank == 2 else "🥉" if rank == 3 else f"#{rank}"
-            diff_color = "#4CAF50" if diff_val <= WIN_TOLERANCE and rank == 1 else "#ff4444"
-            status_text = "WINNER (10x)" if diff_val <= WIN_TOLERANCE and rank == 1 else f"Lost (Δ {diff_val:.3f}s)"
-            row_str = (
-                f'<div class="leaderboard-row">'
-                f'<div style="width:15%; font-weight:bold;">{medal}</div>'
-                f'<div style="width:35%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">@{insta}</div>'
-                f'<div style="width:25%; text-align:right; color:#aaa;">{elapsed_item:.3f}s</div>'
-                f'<div style="width:25%; text-align:right; color:{diff_color}; font-size:0.85rem;">{status_text}</div>'
-                f'</div>'
-            )
-            rows_list.append(row_str)
-        rows_list.append('</div>')
-        st.markdown("".join(rows_list), unsafe_allow_html=True)
