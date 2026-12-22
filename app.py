@@ -1,4 +1,8 @@
-<!DOCTYPE html>
+from flask import Flask, Response
+
+app = Flask(__name__)
+
+HTML_CONTENT = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -1034,4 +1038,11 @@ Prize: ₹${prize}`
     checkDailyLock();
   </script>
 </body>
-</html>
+</html>"""
+
+@app.route("/")
+def home():
+    return Response(HTML_CONTENT, mimetype="text/html")
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)
